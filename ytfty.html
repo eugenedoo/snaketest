@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Snake Game</title>
+  <!-- Include PyScript (Python in browser) -->
+  <link rel="stylesheet" href="https://pyscript.net/releases/2022.12.1/pyscript.css" />
+  <script defer src="https://pyscript.net/releases/2022.12.1/pyscript.js"></script>
+  <!-- Styling for canvas and text -->
+  <style>
+    body { background-color: black; color: white; text-align: center; margin: 20px; }
+    #gameCanvas { border: 2px solid gray; }
+    #score, #status { font-size: 18px; margin: 10px; }
+  </style>
+</head>
+<body>
+  <h1>Snake Game</h1>
+  <!-- Score display -->
+  <div id="score">Score: 0</div>
+  <!-- Canvas for the game (25x25 grid of 20px cells = 500px) -->
+  <canvas id="gameCanvas" width="500" height="500"></canvas>
+  <!-- Status/feedback display -->
+  <div id="status"></div>
+
+  <!-- PyScript: Embedded Python code for the game -->
+  <py-script>
+    import random
+    from js import document
+    from pyodide import create_proxy
+
+    # Constants
+    CELL_SIZE = 20
+    GRID_WIDTH = 25
+    GRID_HEIGHT = 25
+    GAME_SPEED = 100  # milliseconds per move (10 moves per second)
+
+    # Game state
+    direction = (1, 0)         # initial direction: moving right
+    snake = []                 # list of (x, y) positions, snake[0] is head
+    score = 0
+    game_over = False
+    tick_count = 0
+
+    # Initialize snake at center with 3 segments
+    start_x = GRID_WIDTH // 2
+    start_y = GRID_HEIGHT // 2
+    snake = [
+        (start_x, start_y),
+        (start_x - 1, start_y),
+        (start_x - 2, start_y)
+    ]
+
+    # Function to place food in a random position not occupied by the snake
+    def place_food():
+        while True:
+            fx = random.randint(0, GRID_WIDTH - 1)
+            fy = random.randint(0, GRID_HEIGHT - 1)
+            if (fx, fy) not in snake:
+                return (fx, fy)
+
+    food = place_food()
+    # Define some vibrant colors for the food and pick an initial color
+    colors = ["red", "green", "blue", "yellow", "magenta", "cyan", "orange", "purple", "pink", "lime"]
+    food_color = random.choice(colors)
+
+    # Get canvas drawing context and UI elements
+    canvas = document.getElementById("gameCanvas")
+    ctx = canvas.getContext("2d")
+    score_div = document.getElementById("score")
+    status_div = document.getElementById("status")
+
+    # Draw the current state of the game on the canvas
+    def draw_game():
+        # Fill background
+        ctx.fillStyle = "black"
+        ctx.fillRect(0, 0, canvas.width, canvas.height)
+        # Draw the food as a square
+        ctx.fillStyle = food_color
+        ctx.fillRect(food[0] * CELL_SIZE, food[1] * CELL_SIZE, CELL_SIZE, CELL_SIZE)
+        # Draw the snake segments (head in a different color for clarity)
+        for index, segment in enumerate(snake):
+            if index == 0:
+                ctx.fillStyle = "lime"        # head (bright green)
+            else:
+                ctx.fillStyle = "lightgreen"  # body
+            ctx.fillRect(segment[0] * CELL_SIZE, segment[1] * CELL_SIZE, CELL_SIZE, CELL_SIZE)
+
+    # Update the game state by one step (called periodically by the timer)
+    def move_snake():
+        global direction, snake, food, food_color, score, game_over, tick_count
+        if game_over:
+            return  # no movement if game is over
+
+        # Calculate new head position based on current direction
+        new_x = snake[0][0] + direction[0]
+        new_y = snake[0][1] + direction[1]
+        new_head = (new_x, new_y)
+
+        # Collision detection
+        if (new_x < 0 or new_x >= GRID_WIDTH or new_y < 0 or new_y >= GRID_HEIGHT
+                or new_head in snake):
+            # The snake hit a wall or itself – end the game
+            game_over = True
+            status_div.innerText = "Game Over! Refresh to play again."
+            # Stop the game loop timer
+            clearInterval(interval_id)
+            return
+
+        # Check if food is eaten
+        if new_head == food:
+            score += 1
+            score_div.innerText = f"Score: {score}"
+            # Place a new food and assign a new random color to it
+            food = place_food()
+            food_color = random.choice(colors)
+            # (Snake grows: we do NOT remove the tail this move)
+        else:
+            # No food eaten: remove the tail segment to keep snake length constant
+            snake.pop()
+
+        # Add the new head to the snake
+        snake.insert(0, new_head)
+
+        # Periodically change the food color (e.g., every 10 ticks ≈ 1 second)
+        tick_count += 1
+        if tick_count % 10 == 0:
+            food_color = random.choice(colors)
+
+        # Redraw the game with updated snake and food
+        draw_game()
+
+    # Handle keyboard input for direction changes
+    def set_direction(new_dir):
+        global direction
+        # Prevent reversing direction directly (unless snake length is 1)
+        if len(snake) > 1:
+            # If new_dir is opposite of current direction, ignore it
+            if direction[0] == -new_dir[0] and direction[1] == -new_dir[1]:
+                return
+        direction = new_dir
+
+    def on_key(event):
+        if game_over:
+            return  # ignore key presses if game is over
+        key = event.key
+        if key == "ArrowUp":
+            set_direction((0, -1))
+        elif key == "ArrowDown":
+            set_direction((0, 1))
+        elif key == "ArrowLeft":
+            set_direction((-1, 0))
+        elif key == "ArrowRight":
+            set_direction((1, 0))
+        # Prevent the arrow keys from scrolling the webpage
+        if key in ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]:
+            event.preventDefault()
+
+    # Set up the keyboard event listener (keydown for arrow keys)
+    key_event_proxy = create_proxy(on_key)
+    document.addEventListener("keydown", key_event_proxy)
+
+    # Start the game loop using setInterval (calls move_snake every GAME_SPEED ms)
+    from js import setInterval, clearInterval
+    game_loop_proxy = create_proxy(move_snake)
+    interval_id = setInterval(game_loop_proxy, GAME_SPEED)
+
+    # Initial draw of the game state
+    draw_game()
+  </py-script>
+</body>
+</html>
